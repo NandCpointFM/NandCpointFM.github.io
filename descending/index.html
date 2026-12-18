@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>电梯下行 · DESCENDING</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #ece6d8;
+        --muted: #9a9181;
+        --amber: #ffc978;
+        --amber-dim: #9f7e4e;
+        --blood: #ad332b;
+        --ink: #060606;
+        --panel: rgba(9, 9, 8, 0.82);
+        --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+        --sans: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+        --mono: 'Cascadia Mono', 'Consolas', 'SFMono-Regular', monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #050505;
+        color: var(--paper);
+        font-family: var(--sans);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #stage,
+      #stage canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #vignette,
+      #grain {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 4;
+      }
+      #vignette {
+        background:
+          radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.34) 78%, rgba(0, 0, 0, 0.72) 100%),
+          linear-gradient(180deg, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0) 78%, rgba(0, 0, 0, 0.25));
+      }
+      #grain {
+        opacity: 0.055;
+        mix-blend-mode: screen;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+        animation: grainShift 0.6s steps(2) infinite;
+      }
+      @keyframes grainShift {
+        0% {
+          background-position: 0 0;
+        }
+        25% {
+          background-position: -40px 30px;
+        }
+        50% {
+          background-position: 60px -20px;
+        }
+        75% {
+          background-position: -20px -60px;
+        }
+        100% {
+          background-position: 30px 40px;
+        }
+      }
+      .hidden {
+        display: none !important;
+      }
+      /* ------------------------------------------------------------------ */
+      /* HUD                                                                 */
+      /* ------------------------------------------------------------------ */
+      #hud {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .clock-wrap {
+        position: fixed;
+        top: 24px;
+        left: 28px;
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+      }
+      .clock-label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-top: 5px;
+      }
+      .clock-label b {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.26em;
+        color: var(--amber-dim);
+        font-weight: 500;
+      }
+      .clock-label span {
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+      }
+      .clock-time {
+        font-family: var(--mono);
+        font-size: clamp(28px, 3.2vw, 44px);
+        letter-spacing: 0.08em;
+        color: #f1eadc;
+        line-height: 1;
+      }
+      .trip-wrap {
+        position: fixed;
+        top: 26px;
+        right: 30px;
+        text-align: right;
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        color: #b9b09f;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+      }
+      .trip-wrap .trip-main {
+        font-family: var(--mono);
+        color: #e6dfcf;
+        font-size: 15px;
+        letter-spacing: 0.14em;
+      }
+      .trip-wrap .trip-sub {
+        margin-top: 5px;
+        color: #847c6d;
+      }
+      #crosshair {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: 5px;
+        height: 5px;
+        margin-left: -2.5px;
+        margin-top: -2.5px;
+        border-radius: 50%;
+        background: rgba(240, 231, 214, 0.7);
+        box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+        transition: opacity 0.15s;
+      }
+      #crosshair.off {
+        opacity: 0;
+      }
+      #prompt {
+        position: fixed;
+        left: 50%;
+        bottom: 56px;
+        transform: translateX(-50%);
+        padding: 9px 16px;
+        border: 1px solid rgba(255, 201, 120, 0.3);
+        background: rgba(8, 8, 7, 0.74);
+        color: #e8e0cf;
+        border-radius: 3px;
+        font-size: 13px;
+        letter-spacing: 0.06em;
+        line-height: 1.7;
+        text-align: center;
+        backdrop-filter: blur(4px);
+        max-width: min(760px, 86vw);
+        white-space: pre-line;
+      }
+      #prompt:empty {
+        display: none;
+      }
+      #prompt b {
+        color: var(--amber);
+        font-weight: 600;
+      }
+      #subtitle {
+        position: fixed;
+        left: 50%;
+        bottom: 124px;
+        transform: translateX(-50%);
+        color: #c8bfae;
+        font-family: var(--serif);
+        font-size: 17px;
+        letter-spacing: 0.1em;
+        text-shadow: 0 2px 14px #000;
+        opacity: 0;
+        transition: opacity 0.5s;
+        text-align: center;
+        max-width: 80vw;
+      }
+      #subtitle.show {
+        opacity: 1;
+      }
+      #panel-hint {
+        position: fixed;
+        top: 26px;
+        left: 50%;
+        z-index: 15;
+        transform: translateX(-50%);
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        color: #bfb5a3;
+        background: rgba(8, 8, 7, 0.7);
+        padding: 8px 15px;
+        border: 1px solid rgba(255, 201, 120, 0.2);
+        backdrop-filter: blur(4px);
+        text-align: center;
+      }
+      #panel-hint b {
+        color: var(--amber);
+        font-weight: 600;
+      }
+      #panel-selected {
+        color: var(--amber);
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      #panel-exit-btn {
+        appearance: none;
+        margin-left: 10px;
+        padding: 3px 9px;
+        border: 1px solid rgba(255, 201, 120, 0.55);
+        border-radius: 2px;
+        background: rgba(255, 201, 120, 0.12);
+        color: var(--amber);
+        font-family: var(--sans);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        cursor: pointer;
+      }
+      #panel-exit-btn:hover {
+        background: rgba(255, 201, 120, 0.25);
+      }
+      #mini-controls {
+        position: fixed;
+        left: 28px;
+        bottom: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.04em;
+        color: #7f7667;
+        text-shadow: 0 2px 10px #000;
+      }
+      #mini-controls b {
+        color: #c9bfac;
+        font-weight: 500;
+      }
+      /* ------------------------------------------------------------------ */
+      /* 屏幕层                                                              */
+      /* ------------------------------------------------------------------ */
+      .screen {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: stretch;
+        justify-content: flex-start;
+        background:
+          linear-gradient(90deg, rgba(3, 3, 3, 0.95) 0%, rgba(3, 3, 3, 0.82) 38%, rgba(3, 3, 3, 0.38) 70%, rgba(3, 3, 3, 0.18) 100%),
+          radial-gradient(ellipse at 65% 52%, rgba(255, 207, 124, 0.07), transparent 55%);
+      }
+      #title-screen {
+        overflow-y: auto;
+        padding: 6vh 6vw 5vh;
+        align-items: flex-start;
+      }
+      .title-shell {
+        max-width: 740px;
+        width: 100%;
+        margin-top: auto;
+        margin-bottom: auto;
+      }
+      .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.26em;
+        color: var(--amber-dim);
+        text-transform: uppercase;
+      }
+      .eyebrow::before {
+        content: '';
+        width: 34px;
+        height: 1px;
+        background: var(--amber-dim);
+      }
+      .title-main {
+        margin: 22px 0 0;
+        font-family: var(--serif);
+        font-size: clamp(64px, 9.6vw, 132px);
+        font-weight: 700;
+        line-height: 0.98;
+        letter-spacing: 0.06em;
+        color: #f1ebdd;
+        text-shadow: 0 4px 48px rgba(0, 0, 0, 0.9);
+      }
+      .title-en {
+        margin-top: 10px;
+        font-family: var(--mono);
+        font-size: clamp(18px, 2.4vw, 32px);
+        letter-spacing: 0.52em;
+        color: #bfb5a1;
+      }
+      .title-cn-sub {
+        margin-top: 6px;
+        font-family: var(--serif);
+        font-size: 14px;
+        color: #8f8675;
+        letter-spacing: 0.36em;
+      }
+      .title-divider {
+        width: 74px;
+        height: 2px;
+        background: var(--blood);
+        margin: 30px 0 24px;
+      }
+      .tagline {
+        font-family: var(--serif);
+        font-size: clamp(17px, 1.7vw, 23px);
+        line-height: 1.8;
+        color: #d8d0c0;
+        letter-spacing: 0.06em;
+        max-width: 31em;
+      }
+      .rule-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1px;
+        background: rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        margin-top: 28px;
+        max-width: 660px;
+      }
+      .rule-cell {
+        background: rgba(8, 8, 7, 0.62);
+        padding: 14px 16px 13px;
+      }
+      .rule-cell b {
+        display: block;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        color: var(--amber);
+        font-weight: 500;
+        margin-bottom: 7px;
+      }
+      .rule-cell span {
+        font-size: 12px;
+        line-height: 1.65;
+        color: #b8ae9d;
+      }
+      .title-note {
+        margin-top: 24px;
+        font-size: 12px;
+        line-height: 1.8;
+        color: #978d7c;
+        max-width: 640px;
+      }
+      .title-note strong {
+        color: #d8cfbf;
+        font-weight: 500;
+      }
+      .controls-line {
+        margin-top: 18px;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        color: #7f7667;
+        line-height: 1.9;
+      }
+      .controls-line kbd,
+      .keycap {
+        display: inline-block;
+        border: 1px solid rgba(255, 220, 170, 0.24);
+        border-radius: 3px;
+        padding: 1px 6px;
+        margin: 0 2px;
+        font-family: var(--mono);
+        font-size: 10px;
+        color: #d9d0bf;
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .start-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 18px;
+        margin-top: 30px;
+      }
+      .btn {
+        appearance: none;
+        cursor: pointer;
+        font-family: var(--sans);
+        font-size: 14px;
+        letter-spacing: 0.14em;
+        padding: 14px 26px;
+        color: #14110c;
+        background: linear-gradient(180deg, #ffd897, #e6b56a);
+        border: 1px solid #ffe2b3;
+        border-radius: 2px;
+        box-shadow: 0 0 0 1px rgba(255, 220, 170, 0.15), 0 10px 40px rgba(0, 0, 0, 0.4);
+        transition: transform 0.18s, filter 0.18s, background 0.18s;
+        font-weight: 700;
+      }
+      .btn:hover {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+      }
+      .btn:active {
+        transform: translateY(0);
+      }
+      .btn-ghost {
+        background: transparent;
+        color: #d7cebc;
+        border: 1px solid rgba(255, 201, 120, 0.28);
+        font-weight: 500;
+        box-shadow: none;
+      }
+      .btn-ghost:hover {
+        background: rgba(255, 201, 120, 0.08);
+      }
+      .start-hint {
+        font-size: 11px;
+        color: #7d7465;
+        letter-spacing: 0.06em;
+        line-height: 1.7;
+      }
+      .credit {
+        position: absolute;
+        left: 6vw;
+        bottom: 28px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        color: #5e574c;
+        pointer-events: none;
+      }
+
+      #pause-screen,
+      #ending-screen {
+        justify-content: center;
+        align-items: center;
+        background: rgba(3, 3, 3, 0.86);
+        backdrop-filter: blur(8px);
+        overflow-y: auto;
+        padding: 5vh 5vw;
+        z-index: 60;
+      }
+      .dialog {
+        width: min(680px, 92vw);
+        border: 1px solid rgba(255, 201, 120, 0.2);
+        background: rgba(9, 9, 8, 0.88);
+        box-shadow: 0 28px 90px rgba(0, 0, 0, 0.65);
+        padding: 34px 36px;
+      }
+      .dialog h2 {
+        font-family: var(--serif);
+        font-size: 30px;
+        margin: 0 0 8px;
+        letter-spacing: 0.12em;
+        font-weight: 600;
+      }
+      .dialog .sub {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.2em;
+        color: var(--amber-dim);
+        margin-bottom: 24px;
+      }
+      .dialog p {
+        font-size: 13px;
+        line-height: 1.9;
+        color: #b9b09f;
+      }
+      .reference-box {
+        margin: 22px 0;
+        border-left: 2px solid var(--amber-dim);
+        padding: 12px 18px;
+        background: rgba(255, 255, 255, 0.028);
+        font-size: 12px;
+        line-height: 1.9;
+        color: #bcb3a2;
+      }
+      .reference-box b {
+        color: #e1d9c8;
+        font-weight: 500;
+      }
+      .dialog .start-row {
+        margin-top: 26px;
+      }
+      #ending-screen {
+        background:
+          radial-gradient(ellipse at 50% -10%, rgba(224, 233, 228, 0.2), transparent 50%),
+          rgba(2, 2, 2, 0.9);
+      }
+      .ending-shell {
+        width: min(900px, 94vw);
+        padding: 3vh 0;
+      }
+      .ending-time {
+        font-family: var(--mono);
+        font-size: clamp(70px, 12vw, 150px);
+        line-height: 1;
+        letter-spacing: 0.06em;
+        color: #f2efe7;
+        text-shadow: 0 0 60px rgba(220, 235, 228, 0.25);
+      }
+      .ending-shell h2 {
+        font-family: var(--serif);
+        font-weight: 700;
+        font-size: clamp(26px, 3.4vw, 46px);
+        letter-spacing: 0.1em;
+        margin: 18px 0 8px;
+      }
+      .ending-shell .lead {
+        color: #a7a091;
+        font-size: 14px;
+        line-height: 1.9;
+        max-width: 600px;
+      }
+      .ending-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        margin: 28px 0 22px;
+        max-width: 760px;
+      }
+      .ending-stat {
+        flex: 1 1 130px;
+        background: rgba(8, 8, 8, 0.7);
+        padding: 14px 16px;
+      }
+      .ending-stat b {
+        display: block;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        color: var(--amber-dim);
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
+      .ending-stat span {
+        font-family: var(--mono);
+        font-size: 22px;
+        color: #e8e0d0;
+      }
+      .ending-list-wrap {
+        max-width: 760px;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        padding-top: 18px;
+      }
+      .ending-list-wrap h3 {
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.2em;
+        color: #8e8474;
+        margin: 0 0 12px;
+      }
+      #anomaly-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        max-height: 27vh;
+        overflow-y: auto;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+      }
+      #anomaly-list li {
+        display: flex;
+        gap: 14px;
+        align-items: baseline;
+        padding: 9px 13px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+        font-size: 12px;
+        line-height: 1.5;
+        color: #c5bcab;
+      }
+      #anomaly-list li:last-child {
+        border-bottom: none;
+      }
+      #anomaly-list .ano-id {
+        font-family: var(--mono);
+        color: var(--amber-dim);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        min-width: 38px;
+      }
+      #anomaly-list .ano-name {
+        color: #e3dccd;
+        min-width: 110px;
+      }
+      #anomaly-list .ano-tag {
+        color: #817868;
+        font-size: 10px;
+        letter-spacing: 0.04em;
+      }
+      #anomaly-list .ano-result {
+        margin-left: auto;
+        color: #8a9a86;
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        white-space: nowrap;
+      }
+      #anomaly-list .ano-result.missed {
+        color: #a0655d;
+      }
+      #anomaly-list .empty {
+        color: #7e7566;
+      }
+      /* fade layer */
+      #fade {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 12px;
+        background: #020202;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.45s ease;
+        text-align: center;
+        padding: 0 8vw;
+      }
+      #fade.show {
+        opacity: 1;
+      }
+      #fade-title {
+        font-family: var(--serif);
+        font-size: clamp(26px, 4vw, 52px);
+        letter-spacing: 0.16em;
+        color: #e9e1d1;
+      }
+      #fade-sub {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        color: #8d8271;
+        line-height: 1.9;
+        white-space: pre-line;
+      }
+      #fade.accent #fade-title {
+        color: var(--amber);
+      }
+      .ending-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 24px;
+      }
+      .loading-dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+        margin-right: 8px;
+        box-shadow: 0 0 12px var(--amber);
+      }
+      @media (max-width: 900px) {
+        .rule-grid {
+          grid-template-columns: 1fr;
+        }
+        .rule-cell {
+          padding: 10px 14px;
+        }
+        .title-shell {
+          margin-top: 0;
+        }
+        #title-screen {
+          padding: 5vh 7vw;
+        }
+        .credit {
+          display: none;
+        }
+        .title-note {
+          font-size: 11px;
+        }
+        #mini-controls {
+          display: none;
+        }
+        #panel-hint {
+          max-width: 92vw;
+          font-size: 10px;
+          letter-spacing: 0.06em;
+        }
+      }
+      @media (max-height: 760px) {
+        .title-main {
+          font-size: clamp(52px, 9vh, 92px);
+        }
+        .title-divider {
+          margin: 18px 0 16px;
+        }
+        .rule-grid {
+          margin-top: 18px;
+        }
+        .start-row {
+          margin-top: 20px;
+        }
+        .title-note {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="vignette"></div>
+    <div id="grain"></div>
+
+    <div id="hud" class="hidden">
+      <div class="clock-wrap">
+        <div>
+          <div class="clock-time" id="clock">16:00</div>
+        </div>
+        <div class="clock-label">
+          <b>TIME</b>
+          <span id="remaining-hours">还剩 8 小时</span>
+        </div>
+      </div>
+      <div class="trip-wrap">
+        <div class="trip-main" id="trip">第 1 趟 · 1 号梯</div>
+        <div class="trip-sub" id="hud-floor">30F</div>
+      </div>
+      <div id="crosshair"></div>
+      <div id="prompt"></div>
+      <div id="subtitle"></div>
+      <div id="mini-controls">
+        <span><b>WASD</b> 移动</span>
+        <span><b>E</b> 或点击面板</span>
+        <span><b>C</b> 关门 / 留下</span>
+        <span><b>V</b> 开门</span>
+        <span><b>Ctrl</b> 蹲 / 起身</span>
+        <span><b>右键</b> 放大</span>
+        <span><b>Esc</b> 暂停</span>
+      </div>
+    </div>
+    <div id="panel-hint" class="hidden">
+      <div id="panel-selected"></div>
+      <div>
+        <b>电梯操作面板</b> · 亮点 = 停靠 · 有乘客的层需连点两次取消 · <b>C</b> 关门 / 留下 · <b>V</b> 开门 · <b>E</b> / 右键或
+        <button id="panel-exit-btn" type="button">退出面板</button>
+      </div>
+    </div>
+
+    <div id="title-screen" class="screen">
+      <div class="title-shell">
+        <div class="eyebrow">Vertical slice demo · 《电梯下行》策划画板 V.0.1.2</div>
+        <h1 class="title-main">电梯下行</h1>
+        <div class="title-en">DESCENDING</div>
+        <div class="title-cn-sub">三 十 楼 到 一 楼 · 一 趟 又 一 趟</div>
+        <div class="title-divider"></div>
+        <div class="tagline">
+          你被困在一部从三十楼降到一楼的电梯里。<br />
+          每次循环，你只需要做一件事：<br />
+          看见异常。
+        </div>
+        <div class="rule-grid">
+          <div class="rule-cell">
+            <b>16:00 → 24:00</b>
+            <span>一次正确的判断，时间前进一小时。走到 24:00，一楼的才会真正打开。</span>
+          </div>
+          <div class="rule-cell">
+            <b>有异常 · 离开</b>
+            <span>到达 1F 时面向电梯门按 <span class="keycap">W</span> 走出电梯，就是认定本次循环“有异常”。</span>
+          </div>
+          <div class="rule-cell">
+            <b>无异常 · 留下</b>
+            <span>按 <span class="keycap">C</span> 留下（1F 立即生效），或等电梯门自动合上，就是认定“无异常”。</span>
+          </div>
+        </div>
+        <div class="title-note">
+          <strong>第一次循环一定是正常循环。</strong> 26F 有人上电梯，18F 又上来两位，10F
+          再上来一位、其中一位离开，1F 所有人下电梯。<br />
+          记住它。之后每一趟，都可能有东西不太对。正确判断，时间 +1 小时；判断错误，时间回到 16:00。
+        </div>
+        <div class="controls-line">
+          <kbd>W A S D</kbd> 移动　<kbd>鼠标</kbd> 观察　<kbd>Ctrl</kbd> 蹲 / 起身　<kbd>右键</kbd> 放大<br />
+          <kbd>E</kbd> / 左键 面板　<kbd>C</kbd> 关门 / 留下　<kbd>V</kbd> 开门　<kbd>Esc</kbd> 暂停
+        </div>
+        <div class="start-row">
+          <button class="btn" id="start-btn">进入电梯</button>
+          <div class="start-hint">
+            建议佩戴耳机。<br />
+            点击后会锁定鼠标；按 <span class="keycap">Esc</span> 可随时暂停。
+          </div>
+        </div>
+      </div>
+      <div class="credit">DESCENDING / 可玩垂直切片 / 所有素材由代码实时生成</div>
+    </div>
+
+    <div id="pause-screen" class="screen hidden">
+      <div class="dialog">
+        <h2>暂停</h2>
+        <div class="sub">PAUSED · THE ELEVATOR WAITS</div>
+        <p id="pause-note">电梯停住了。它也可以一直等下去。</p>
+        <div class="reference-box">
+          <b>标准无异常循环</b><br />
+          30F 灯光熄灭又亮起 → 26F 男人上电梯 → 18F 寡妇与女儿上电梯 → 10F 老太太上电梯、寡妇女儿下电梯 →
+          1F 所有人下电梯。<br />
+          电梯外的楼层标牌始终写着 30F。只有你走出电梯的那一刻，才会知道自己究竟到了哪一层。
+        </div>
+        <div class="controls-line">
+          <kbd>W A S D</kbd> 移动　<kbd>鼠标</kbd> 观察　<kbd>Ctrl</kbd> 蹲 / 起身　<kbd>右键</kbd> 放大<br />
+          <kbd>E</kbd> 面板　<kbd>C</kbd> 关门 / 留下　<kbd>V</kbd> 开门
+        </div>
+        <div class="start-row">
+          <button class="btn" id="resume-btn">继续乘坐</button>
+          <button class="btn btn-ghost" id="pause-restart-btn">重新开始</button>
+          <button class="btn btn-ghost" id="pause-sound-btn">声音：开</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="ending-screen" class="screen hidden">
+      <div class="ending-shell">
+        <div class="ending-time">24:00</div>
+        <h2>一楼的门，终于开了。</h2>
+        <div class="lead">
+          你迈出电梯。身后的门缓缓合上，轿厢里的灯闪了一下，像是什么都没有发生过。<br />
+          这一次，门外不再是三十楼。
+        </div>
+        <div class="ending-stats">
+          <div class="ending-stat">
+            <b>正确循环</b><span id="end-correct">0</span>
+          </div>
+          <div class="ending-stat">
+            <b>误判次数</b><span id="end-mistakes">0</span>
+          </div>
+          <div class="ending-stat">
+            <b>遭遇异常</b><span id="end-anomalies">0</span>
+          </div>
+          <div class="ending-stat">
+            <b>总乘坐次数</b><span id="end-trips">0</span>
+          </div>
+        </div>
+        <div class="ending-list-wrap">
+          <h3>THIS RUN · 你经历过的异常</h3>
+          <ul id="anomaly-list"></ul>
+        </div>
+        <div class="ending-actions">
+          <button class="btn" id="end-restart-btn">再坐一次</button>
+          <button class="btn btn-ghost" id="end-title-btn">回到标题</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="fade">
+      <div id="fade-title"></div>
+      <div id="fade-sub"></div>
+    </div>
+
+    <script src="./bundle.js?v=pace2"></script>
+  </body>
+</html>
